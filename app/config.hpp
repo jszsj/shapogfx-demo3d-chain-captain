@@ -6,6 +6,10 @@
 // Options of the board layer (components/board/board.hpp): the frame loop
 // does not sleep to the next tick after each frame
 #define APP_CONFIG_NO_FRAME_YIELD 1
+// The renderer's hot scanline loop is in internal RAM (see main/CMakeLists.txt),
+// which leaves less heap: the 2D contexts' scratch memory (~17 KB each) goes
+// to the PSRAM
+#define APP_CONFIG_CONTEXT_ARENAS_IN_PSRAM 1
 
 namespace app {
 
