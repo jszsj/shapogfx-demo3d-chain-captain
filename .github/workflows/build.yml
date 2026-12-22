@@ -1,0 +1,64 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.5.4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build firmware (ESP32-S3, M5Stack Chain Captain)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.27.0 https://github.com/shapoco/shapo-gfx.git "$RUNNER_TEMP/shapo-gfx"
+          export SHAPOGFX_PATH="$RUNNER_TEMP/shapo-gfx"
+          . "$IDF_PATH/export.sh"
+          idf.py -DIDF_TARGET=esp32s3 reconfigure build
+          # merged image for esptool write-flash 0x0 (bootloader + table + app)
+          idf.py merge-bin -o merged.bin || idf.py merge-bin || true
+          f=$(find . -maxdepth 2 -name 'merged*.bin' | head -1)
+          if [ -n "$f" ] && [ "$f" != "./merged.bin" ]; then cp -v "$f" ./merged.bin; fi
+          test -s merged.bin
+          ls -l merged.bin build/*.bin
+          idf.py size > size.txt 2>&1 || true
+          cat size.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          if-no-files-found: error
+          path: |
+            merged.bin
+            build/demo3d.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/flasher_args.json
+            size.txt
+
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build host preview and render PNG frames
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.27.0 https://github.com/shapoco/shapo-gfx.git "$RUNNER_TEMP/shapo-gfx"
+          export SHAPOGFX_PATH="$RUNNER_TEMP/shapo-gfx"
+          ./preview.sh -t 3 preview_plant.png
+          ./preview.sh -x "show 3 0" -t 3 arowana.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          if-no-files-found: error
+          path: |
+            preview_plant.png
+            arowana.png
