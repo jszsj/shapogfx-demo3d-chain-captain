@@ -186,11 +186,43 @@ void run(const App &app) {
   g_app = app;
   const int cores = std::clamp(app.drawCores, 1, 2);
 
+  // Cold-boot display fix (same problem the flame firmware hit): after a battery
+  // power cycle the M5PM1/M5IOE1 keep their idle-sleep and the BMI270 responds late.
+  // M5GFX's Chain Captain board probe requires an ACK from all four internal I2C
+  // devices (RX8130/M5IOE1/BMI270/M5PM1); when one trips it the whole panel init
+  // (LCD power, JD9853 reset/init, backlight - all behind M5IOE1) is skipped and the
+  // panel stays dark with width 0. M5IOE1 needs about 480 ms after a cold start to
+  // answer, so touch each device and poll until its ACK arrives (~600 ms at most).
+  {
+    uint8_t dummy = 0;
+    lgfx::i2c::init(1, 3, 2);  // internal I2C: SDA=GPIO3, SCL=GPIO2
+    lgfx::i2c::writeRegister8(1, 0x6E, 0x09, 0x00, 0, 100000);  // M5PM1: clear idle-sleep
+    lgfx::i2c::writeRegister8(1, 0x6E, 0x0A, 0x00, 0, 100000);
+    lgfx::i2c::writeRegister8(1, 0x4F, 0x23, 0x00, 0, 100000);  // M5IOE1: clear idle-sleep
+    struct Dev { uint8_t addr; const char *name; };
+    const Dev devs[] = {{0x6E, "M5PM1"}, {0x4F, "M5IOE1"}, {0x68, "BMI270"}, {0x32, "RX8130"}};
+    for (const Dev &dv : devs) {
+      int tries = 0;
+      bool ok = false;
+      for (; tries < 60; ++tries) {  // up to ~600 ms
+        if (lgfx::i2c::readRegister(1, dv.addr, 0x00, &dummy, 1, 100000).has_value()) {
+          ok = true;
+          break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+      }
+      std::printf("board: wake %s(0x%02X) tries=%d ack=%s\n", dv.name, dv.addr, tries + 1,
+                  ok ? "OK" : "FAIL");
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+
   auto m5cfg = M5.config();
   m5cfg.internal_spk = false;
   m5cfg.internal_mic = false;
   m5cfg.internal_imu = false;
   M5.begin(m5cfg);
+  M5.Display.wakeup();
   M5.Display.setRotation(ROTATION);
   M5.Display.setBrightness(200);
   M5.Display.fillScreen(TFT_BLACK);

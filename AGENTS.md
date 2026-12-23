@@ -204,6 +204,7 @@ custom shaders need `CONFIG_SHAPOGFX3D_SHADER=y` and `SHAPOGFX3D_SHADER` 1. Dele
   `Light_M5ChainCaptain` backlight over M5IOE1 PWM channel 3, M5PM1 power). M5GFX's
   Chain Captain bring-up refuses to run without OCT PSRAM (`CONFIG_SPIRAM_MODE_OCT=y`
   in `sdkconfig.defaults`). Do not bump them casually.
+- **Cold boot can leave the panel dark** (same cause as the flame firmware): after a battery power cycle the M5PM1/M5IOE1 keep their idle-sleep and M5IOE1 takes ~480 ms to answer on I2C, so M5GFX's Chain Captain probe (all four internal I2C devices must ACK) fails, skips the whole panel init (LCD power, JD9853 reset, backlight) and the screen stays black with `width()==0` (the board then halts printing "this is not the 240x240 panel"). `board::run()` therefore polls each of 0x6E/0x4F/0x68/0x32 until ACK (up to ~600 ms each) before `M5.begin()`; the `board: wake <name> tries=n ack=OK|FAIL` lines on the console show what happened. Warm resets (EN/RESET, esptool) do not need it. Do not remove that block.
 - **Do not draw with `M5.Display`** once the frame loop runs: the panel belongs to the
   board component. Everything on screen goes through `app::draw()`.
 - **The watchdog is off** and `update()` / `draw()` run on core 0 (and core 1 with two
